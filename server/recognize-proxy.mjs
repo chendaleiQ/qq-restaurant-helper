@@ -114,7 +114,13 @@ export function proxy(env = process.env, send = fetch) {
             "User-Agent": "qq-restaurant-helper/2.0",
             "x-opencode-session": randomUUID(),
           },
-          body: JSON.stringify(requestBody(model, images)),
+          body: JSON.stringify({
+            ...requestBody(model, images),
+            // Screenshot transcription does not require a long reasoning pass.
+            ...(model === "kimi-k3.2-flash"
+              ? { thinking: { type: "disabled" } }
+              : {}),
+          }),
         },
       );
       if (!response.ok)

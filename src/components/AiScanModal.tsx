@@ -205,7 +205,7 @@ export default function AiScanModal({ close }: { close: () => void }) {
           credentials: "omit",
           signal: AbortSignal.any([
             controller.signal,
-            AbortSignal.timeout(6000),
+            AbortSignal.timeout(12000),
           ]),
         });
         const data = await res.json();
@@ -294,7 +294,7 @@ export default function AiScanModal({ close }: { close: () => void }) {
         credentials: "omit",
         signal: AbortSignal.any([
           controller.signal,
-          AbortSignal.timeout(55000),
+          AbortSignal.timeout(75000),
         ]),
       });
       if (!res.ok)
@@ -306,7 +306,9 @@ export default function AiScanModal({ close }: { close: () => void }) {
               ? "请检查口令或 API Key"
               : res.status === 429
                 ? "请求过多，请稍后再试"
-                : "识图服务暂不可用，请稍后再试"),
+                : res.status === 504
+                  ? "识图超时，请稍后重试或减少截图张数"
+                  : "识图服务暂不可用，请稍后再试"),
         );
       const data = await res.json();
       const scan = parseScan(

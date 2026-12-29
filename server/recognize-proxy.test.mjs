@@ -89,3 +89,18 @@ it("上游错误内容不回传", async () => {
     status: 403,
   });
 });
+it("只为指定的 Kimi 识图请求关闭长推理", async () => {
+  let body;
+  const { post } = await start(
+    { ...env, MODEL_ID: "kimi-k3.2-flash" },
+    async (_, init) => {
+      body = JSON.parse(init.body);
+      return Response.json({
+        choices: [{ message: { content: '{"profile":{},"dishes":[]}' } }],
+      });
+    },
+  );
+  expect((await post([sample])).status).toBe(200);
+  expect(body.thinking).toEqual({ type: "disabled" });
+  expect(body.messages[0].content[1].image_url.url).toBe(sample);
+});
