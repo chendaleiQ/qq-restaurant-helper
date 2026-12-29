@@ -6,7 +6,11 @@ import { cleanResult, requestBody } from "./recognition.mjs";
 
 const digest = (s) => createHash("sha256").update(s).digest();
 const maxBytes = 6 * 1024 * 1024;
-const windowMs = 600000;
+const tenMinutes = 10 * 60 * 1000;
+const day = 24 * 60 * 60 * 1000;
+function expire(times, now) {
+  while (times.length && times[0] <= now - day) times.shift();
+}
 function validImage(url) {
   if (typeof url !== "string") return false;
   const prefix = /^data:image\/(png|jpeg|webp);base64,/.exec(url);
@@ -36,7 +40,16 @@ export function proxy(env = process.env, send = fetch) {
     UPSTREAM_API_KEY: key,
     APP_PASSCODE: pass,
   } = env;
-  const configured = Boolean(base && model && key && pass);
+  const configured = Boolean(base && model && key);
+  const origins = new Set(
+    (env.ALLOWED_ORIGINS || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+  const limit = Number(env.DAILY_GLOBAL_LIMIT);
+  const dailyLimit = Number.isSafeInteger(limit) && limit > 0 ? limit : 150;
+  const upstreamCalls = [];
   const buckets = new Map();
   const server = createServer(async (req, res) => {
     const reply = (status, data) => {
@@ -46,9 +59,17 @@ export function proxy(env = process.env, send = fetch) {
       });
       res.end(JSON.stringify(data));
     };
+    const origin = req.headers.origin;
+    if (origins.size && origin !== undefined && !origins.has(origin))
+      return reply(403, { error: "forbidden_origin" });
     const route = req.url.split("?")[0];
     if (req.method === "GET" && route === "/api/health")
-      return reply(200, { ok: true, configured, model: model || "" });
+      return reply(200, {
+        ok: true,
+        configured,
+        passcodeRequired: Boolean(pass),
+        model: model || "",
+      });
     if (req.method !== "POST" || route !== "/api/recognize")
       return reply(404, { error: "not_found" });
     const forwarded = req.headers["x-real-ip"];
@@ -59,18 +80,22 @@ export function proxy(env = process.env, send = fetch) {
         ? forwarded
         : req.socket.remoteAddress;
     const now = Date.now();
-    if (buckets.size > 4096)
-      for (const [id, b] of buckets) if (b.until <= now) buckets.delete(id);
-    if (!buckets.has(ip) && buckets.size >= 16384)
-      return reply(429, { error: "rate_limit" });
-    let bucket = buckets.get(ip);
-    if (!bucket || bucket.until <= now) {
-      bucket = { count: 0, until: now + windowMs };
-      buckets.set(ip, bucket);
+    if (!buckets.has(ip) && buckets.size >= 16384) {
+      for (const [id, times] of buckets)
+        if (times.at(-1) <= now - day) buckets.delete(id);
+      if (buckets.size >= 16384) return reply(429, { error: "rate_limit" });
     }
-    if (++bucket.count > 20) return reply(429, { error: "rate_limit" });
+    const times = buckets.get(ip) ?? [];
+    expire(times, now);
     if (
-      !pass ||
+      times.length >= 60 ||
+      (times.length >= 15 && times.at(-15) > now - tenMinutes)
+    )
+      return reply(429, { error: "rate_limit" });
+    times.push(now);
+    buckets.set(ip, times);
+    if (
+      pass &&
       !timingSafeEqual(
         digest(req.headers["x-app-passcode"] || ""),
         digest(pass),
@@ -100,6 +125,12 @@ export function proxy(env = process.env, send = fetch) {
     } catch {
       return reply(400, { error: "invalid_images" });
     }
+    // Reserve synchronously after validation, before any concurrent upstream call.
+    const started = Date.now();
+    expire(upstreamCalls, started);
+    if (upstreamCalls.length >= dailyLimit)
+      return reply(429, { error: "daily_limit" });
+    upstreamCalls.push(started);
     const signal = AbortSignal.timeout(45000);
     try {
       const response = await send(
@@ -133,7 +164,7 @@ export function proxy(env = process.env, send = fetch) {
       if (
         typeof content !== "string" ||
         content.includes(key) ||
-        content.includes(pass)
+        (pass && content.includes(pass))
       )
         throw Error();
       return reply(200, cleanResult(content));

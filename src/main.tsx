@@ -38,7 +38,6 @@ function App() {
     [show, open] = useState(""),
     [notice, notify] = useState(""),
     [now, time] = useState(Date.now),
-    [update, ready] = useState(false),
     [error, warn] = useState(!saved);
   const timer = useRef(0);
   const toast = (msg: string) => {
@@ -75,11 +74,6 @@ function App() {
     window.addEventListener("hashchange", onHash);
     const interval = setInterval(() => time(Date.now()), 1000);
     if (import.meta.env.PROD && "serviceWorker" in navigator) {
-      let controlled = !!navigator.serviceWorker.controller;
-      navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (controlled) ready(true);
-        controlled = true;
-      });
       navigator.serviceWorker
         .register("./sw.js")
         .catch(() => toast("离线缓存暂不可用"));
@@ -157,11 +151,6 @@ function App() {
               本地读写异常，请先导出备份。
               <button onClick={() => warn(false)}>重试保存当前数据</button>
             </div>
-          )}
-          {update && (
-            <button className="primary" onClick={() => location.reload()}>
-              新版已就绪，点击刷新
-            </button>
           )}
           {index >= 2 && <ScanButton />}
           <Page />

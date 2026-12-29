@@ -1,5 +1,5 @@
 const prefix = "qq-rest-helper-",
-  key = prefix + "v2-__BUILD__";
+  key = prefix + "v3-__BUILD__";
 const files = [
   "./",
   "./index.html",

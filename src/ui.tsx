@@ -111,7 +111,7 @@ export function Sheet({
   close,
   children,
 }: {
-  title: string;
+  title: ReactNode;
   close: () => void;
   children: ReactNode;
 }) {

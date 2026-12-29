@@ -9,7 +9,8 @@ import {
   type Candidate,
 } from "../lib/aiParser";
 import { useApp, cuisines } from "../state";
-import { Field, Sheet, Seg, Tick } from "../ui";
+import { ImagePlus, X } from "lucide-react";
+import { Field, Sheet, Tick } from "../ui";
 import { ProfileField, labels, type AccountKey } from "./Profile";
 
 type Scan = ReturnType<typeof parseScan>;
@@ -167,67 +168,133 @@ function Review({
   );
 }
 const storage = "qq-restaurant:scan";
+const empty = { base: "", model: "", key: "" };
 function settings() {
-  const defaults = {
-    direct: location.hostname !== "qq-restaurant.opentunnel.asia",
-    proxy: "./api/recognize",
-    base: "",
-    model: "",
-    key: "",
-    pass: "",
-  };
   try {
-    return {
-      ...defaults,
-      ...JSON.parse(localStorage.getItem(storage) || "{}"),
-    } as typeof defaults;
+    const { base, model, key } = JSON.parse(
+      localStorage.getItem(storage) || "{}",
+    );
+    if ([base, model, key].every((value) => typeof value === "string"))
+      return { base, model, key } as typeof empty;
   } catch {
-    return defaults;
+    // Storage may be blocked.
+  }
+  return empty;
+}
+
+type Mode = "checking" | "unavailable" | "direct" | "locked" | "open";
+export async function scanMode(signal: AbortSignal): Promise<Mode> {
+  try {
+    const res = await fetch("./api/health", {
+      cache: "no-store",
+      redirect: "error",
+      credentials: "omit",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+    });
+    // Static hosts serve a 404 or the app shell for unknown routes.
+    if (
+      res.status === 404 ||
+      (res.ok && res.headers.get("content-type")?.includes("text/html"))
+    )
+      return "direct";
+    if (!res.ok) return "unavailable";
+    const data = await res.json();
+    if (!data.ok || !data.configured) return "unavailable";
+    return data.passcodeRequired ? "locked" : "open";
+  } catch {
+    return "unavailable";
   }
 }
+
+function Thumbnail({
+  file,
+  index,
+  remove,
+}: {
+  file: File;
+  index: number;
+  remove: () => void;
+}) {
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    const url = URL.createObjectURL(file);
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  return (
+    <div>
+      <img alt={"截图 " + (index + 1)} src={src} />
+      <button
+        type="button"
+        aria-label={"移除截图 " + (index + 1)}
+        onClick={remove}
+      >
+        <X size={18} />
+      </button>
+    </div>
+  );
+}
+
 export default function AiScanModal({ close }: { close: () => void }) {
-  const [cfg, update] = useState(settings),
-    [health, show] = useState("检测中"),
+  const [mode, setMode] = useState<Mode>("checking");
+  useEffect(() => {
+    if (mode !== "checking") return;
+    const controller = new AbortController();
+    scanMode(controller.signal).then((next) => {
+      if (!controller.signal.aborted) setMode(next);
+    });
+    return () => controller.abort();
+  }, [mode]);
+
+  return (
+    <Sheet
+      title={
+        <>
+          AI 截屏录入
+          {(mode === "open" || mode === "locked") && (
+            <span
+              role="status"
+              aria-label="识图服务在线"
+              className="scan-online"
+            />
+          )}
+        </>
+      }
+      close={close}
+    >
+      {mode === "checking" ? (
+        <p role="status">正在连接识图服务…</p>
+      ) : mode === "unavailable" ? (
+        <div className="row">
+          <p>识图服务暂不可用</p>
+          <button className="soft" onClick={() => setMode("checking")}>
+            重试
+          </button>
+        </div>
+      ) : (
+        <ScanForm mode={mode} close={close} />
+      )}
+    </Sheet>
+  );
+}
+
+export function ScanForm({
+  mode,
+  close,
+}: {
+  mode: "open" | "locked" | "direct";
+  close: () => void;
+}) {
+  const direct = mode === "direct";
+  const [cfg, update] = useState(() => (direct ? settings() : empty)),
+    [pass, setPass] = useState(""),
     [files, select] = useState<File[]>([]),
     [busy, wait] = useState(false),
     [message, report] = useState(""),
     [result, review] = useState<Scan>();
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
-  useEffect(() => {
-    if (cfg.direct) return;
-    const controller = new AbortController();
-    async function check() {
-      try {
-        const res = await fetch(new URL("health", safeUrl(cfg.proxy)), {
-          cache: "no-store",
-          redirect: "error",
-          credentials: "omit",
-          signal: AbortSignal.any([
-            controller.signal,
-            AbortSignal.timeout(12000),
-          ]),
-        });
-        const data = await res.json();
-        if (!controller.signal.aborted)
-          show(res.ok && data.ok && data.configured ? "代理在线" : "未配置");
-      } catch {
-        if (!controller.signal.aborted) show("无法连接");
-      }
-    }
-    show("检测中");
-    const debounce = setTimeout(check, 350),
-      timer = setInterval(check, 30000);
-    return () => {
-      controller.abort();
-      clearTimeout(debounce);
-      clearInterval(timer);
-    };
-  }, [cfg.proxy, cfg.direct]);
-  function field(
-    key: "base" | "model" | "key" | "proxy" | "pass",
-    label: string,
-  ) {
+  function field(key: keyof typeof empty, label: string) {
     return (
       <label className="field">
         {label}
@@ -236,17 +303,13 @@ export default function AiScanModal({ close }: { close: () => void }) {
           autoCorrect="off"
           autoComplete="off"
           spellCheck={false}
-          type={key === "key" || key === "pass" ? "password" : "text"}
+          type={key === "key" ? "password" : "text"}
           value={cfg[key]}
           onChange={(e) =>
             update({
               ...cfg,
               [key]: e.target.value,
-              ...(key === "base"
-                ? { key: "" }
-                : key === "proxy"
-                  ? { pass: "" }
-                  : {}),
+              ...(key === "base" ? { key: "" } : {}),
             })
           }
         />
@@ -259,32 +322,32 @@ export default function AiScanModal({ close }: { close: () => void }) {
     const controller = new AbortController();
     pending.current = controller;
     try {
-      if (cfg.direct && !/^https?:\/\//i.test(cfg.base.trim()))
-        return report("请填写完整的 Base URL。");
-      const url = safeUrl(
-        cfg.direct
-          ? cfg.base.trim().replace(/\/+$/, "") + "/chat/completions"
-          : cfg.proxy,
-      );
       if (
-        cfg.direct
-          ? !cfg.base.trim() || !cfg.key.trim() || !cfg.model.trim()
-          : !cfg.proxy.trim() || !cfg.pass.trim()
+        direct &&
+        (!/^https?:\/\//i.test(cfg.base.trim()) ||
+          !cfg.key.trim() ||
+          !cfg.model.trim())
       )
-        return report("请填完整识图配置。");
+        return report("请填写完整的服务地址、模型和 API Key。");
+      if (mode === "locked" && !pass.trim()) return report("请输入访问口令。");
+      const url = safeUrl(
+        direct
+          ? cfg.base.trim().replace(/\/+$/, "") + "/chat/completions"
+          : "./api/recognize",
+      );
       const images = [];
       for (const file of files) images.push(await compress(file));
       if (controller.signal.aborted) return;
       const body = JSON.stringify(
-        cfg.direct ? requestBody(cfg.model.trim(), images) : { images },
+        direct ? requestBody(cfg.model.trim(), images) : { images },
       );
       if (body.length > 6 * 1024 * 1024)
         return report("压缩后仍超过 6 MB，请减少图片数量。");
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
       };
-      if (cfg.direct) headers.Authorization = "Bearer " + cfg.key.trim();
-      else headers["X-App-Passcode"] = cfg.pass.trim();
+      if (direct) headers.Authorization = "Bearer " + cfg.key.trim();
+      if (mode === "locked") headers["X-App-Passcode"] = pass.trim();
       const res = await fetch(url, {
         method: "POST",
         body,
@@ -297,113 +360,139 @@ export default function AiScanModal({ close }: { close: () => void }) {
           AbortSignal.timeout(75000),
         ]),
       });
-      if (!res.ok)
+      if (!res.ok) {
+        if (res.status === 429) {
+          const info = await res.json().catch(() => null);
+          return report(
+            info?.error === "daily_limit"
+              ? "今日识图额度已用完，请稍后再试。"
+              : "识别次数过多，请稍后再试。",
+          );
+        }
         return report(
-          "HTTP " +
-            res.status +
-            " · " +
-            (res.status === 401
-              ? "请检查口令或 API Key"
-              : res.status === 429
-                ? "请求过多，请稍后再试"
-                : res.status === 504
-                  ? "识图超时，请稍后重试或减少截图张数"
-                  : "识图服务暂不可用，请稍后再试"),
+          res.status === 401 && mode !== "open"
+            ? direct
+              ? "请检查 API Key。"
+              : "请检查访问口令。"
+            : res.status === 504
+              ? "识图超时，请稍后重试或减少截图张数。"
+              : "识图服务暂不可用，请稍后再试。",
         );
+      }
       const data = await res.json();
-      const scan = parseScan(
-        cfg.direct ? data.choices[0].message.content : data,
-      );
-      try {
-        localStorage.setItem(storage, JSON.stringify(cfg));
-      } catch {
-        report("本机无法保存识图配置");
+      const scan = parseScan(direct ? data.choices[0].message.content : data);
+      if (direct) {
+        try {
+          localStorage.setItem(storage, JSON.stringify(cfg));
+        } catch {
+          report("本机无法保存识图配置");
+        }
       }
       review(scan);
     } catch {
-      report("未能识别。请检查图片、HTTPS 地址、网络和服务的跨域支持。");
+      report(
+        direct
+          ? "未能识别。请检查图片、地址、网络和服务的跨域支持。"
+          : "未能识别，请检查图片和网络后重试。",
+      );
     } finally {
       wait(false);
     }
   }
+  if (result)
+    return (
+      <Review scan={result} close={close} back={() => review(undefined)} />
+    );
   return (
-    <Sheet title="AI 截屏录入" close={close}>
-      {result ? (
-        <Review scan={result} close={close} back={() => review(undefined)} />
-      ) : (
-        <>
-          {!cfg.direct && (
-            <div className="row">
-              <small>私有代理状态</small>
-              <em
-                role="status"
-                className={health === "代理在线" ? "green" : ""}
-              >
-                {health}
-              </em>
-            </div>
-          )}
-          <fieldset className="flow min-w-0" disabled={busy}>
-            <Seg
-              label="识图模式"
-              options={["腾讯云私有代理", "OpenAI 兼容直连"]}
-              index={Number(cfg.direct)}
-              set={(i) => update({ ...cfg, direct: !!i })}
-            />
-            {cfg.direct ? (
-              <>
-                {field("base", "Base URL（含版本路径，如 /v1）")}
-                {field("model", "Model · 视觉模型")}
-                {field("key", "API Key")}
-              </>
-            ) : (
-              <>
-                {field("proxy", "代理识图地址")}
-                {field("pass", "访问口令")}
-              </>
-            )}
+    <>
+      <fieldset className="flow min-w-0" disabled={busy}>
+        {direct && (
+          <>
+            {field("base", "Base URL（含版本路径，如 /v1）")}
+            {field("model", "视觉模型")}
+            {field("key", "API Key")}
             <small>
-              选 1–3 张游戏截图。点击识别后，压缩图将发往所填服务
-              {cfg.direct ? "" : "及其上游模型"}
-              。请先遮挡隐私，只使用可信地址。凭据明文记在本机浏览器，不进入备份。
+              截图将发给所填服务。凭据保存在本机，请仅使用可信地址。
             </small>
+          </>
+        )}
+        {mode === "locked" && (
+          <label className="field">
+            访问口令
             <input
+              type="password"
+              autoComplete="off"
+              value={pass}
+              onChange={(e) => setPass(e.target.value)}
+            />
+          </label>
+        )}
+        {files.length < 3 && (
+          <label className="scan-upload">
+            <input
+              className="sr-only"
               aria-label="选择游戏截图"
               type="file"
               accept="image/*"
               multiple
               onChange={(e) => {
                 const list = Array.from(e.target.files ?? []);
-                select(list.length <= 3 ? list : []);
-                report(list.length > 3 ? "最多 3 张，请重新选择。" : "");
-                if (list.length > 3) e.target.value = "";
+                e.target.value = "";
+                if (files.length + list.length > 3)
+                  return report(
+                    "最多 3 张，还能添加 " + (3 - files.length) + " 张。",
+                  );
+                if (list.some((file) => !file.type.startsWith("image/")))
+                  return report("请选择图片文件。");
+                select([...files, ...list]);
+                report("");
               }}
             />
-            <button
-              className="primary w-full"
-              disabled={!files.length}
-              onClick={recognize}
-            >
-              {busy ? "正在识别…" : "开始识别 · " + files.length + " 张"}
-            </button>
-            <button
-              className="link w-full"
-              onClick={() => {
-                try {
-                  localStorage.removeItem(storage);
-                  update(settings());
-                  report("已清除识图配置");
-                } catch {
-                  report("无法清除，请检查浏览器权限");
-                }
-              }}
-            >
-              清除本机识图配置
-            </button>
-          </fieldset>
-          {message && <p role="alert">{message}</p>}
-        </>
-      )}
-    </Sheet>
+            <ImagePlus size={34} strokeWidth={1.8} />
+            <strong>点击选择游戏截图（最多 3 张）</strong>
+            <small>主页、菜谱、商城或活动页均可</small>
+          </label>
+        )}
+        {!!files.length && (
+          <div className="scan-thumbs">
+            {files.map((file, i) => (
+              <Thumbnail
+                key={i}
+                file={file}
+                index={i}
+                remove={() => {
+                  select(files.filter((_, j) => i !== j));
+                  report("");
+                }}
+              />
+            ))}
+          </div>
+        )}
+        <button
+          className="primary w-full scan-submit"
+          disabled={busy || !files.length}
+          onClick={recognize}
+        >
+          {busy ? "正在识别…" : "开始识别"}
+        </button>
+        {direct && (
+          <button
+            className="link w-full"
+            onClick={() => {
+              try {
+                localStorage.removeItem(storage);
+                update(empty);
+                report("已清除识图配置");
+              } catch {
+                report("无法清除，请检查浏览器权限");
+              }
+            }}
+          >
+            清除本机识图配置
+          </button>
+        )}
+      </fieldset>
+      {message && <p role="alert">{message}</p>}
+    </>
   );
 }
