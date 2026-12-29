@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useApp, replace } from "./state";
 import { dateKey, exchange, score } from "./lib/formulas";
+import { Dashboard } from "./components/Profile";
 import { Stats, Tick } from "./ui";
 const tasks = [
   "每日免费外卖",
@@ -76,6 +77,7 @@ export default function Today() {
   }
   return (
     <>
+      <Dashboard />
       <section className="hero">
         <div className="row">
           <h2>
@@ -85,8 +87,7 @@ export default function Today() {
           <span>北京时间</span>
         </div>
         <div className="pair">
-          {["餐厅相聚", "爆单计划"].map((name, i) => {
-            const end = i ? "2027-01-10" : "2027-01-03";
+          {s.official.events.map(({ name, end }) => {
             return (
               <div key={name}>
                 <b>{name}</b>
@@ -162,11 +163,15 @@ export default function Today() {
           items={[
             ["今日绿券", coupons(checks) + "/150"],
             ["累计领券", total],
-            ["理论可兑", exchange(total) + " 个"],
+            [
+              "理论可兑",
+              exchange(total, Infinity, s.official.shopPricing.tickets10) +
+                " 个",
+            ],
           ]}
         />
         <p>
-          84 绿券兑 10
+          {s.official.shopPricing.tickets10} 绿券兑 10
           个小外卖，限购待实测。累计未扣除消费，每日勾选按本地日期重置。
         </p>
         <Tick checked={s.mail} toggle={() => patch({ mail: !s.mail })}>
@@ -176,7 +181,7 @@ export default function Today() {
           首次外卖已领<em className="green">+20 绿券</em>
         </Tick>
       </section>
-      <section>
+      <section id="points">
         <h2>
           <TicketCheck />
           开业大吉 · 240 分末档
@@ -229,13 +234,7 @@ export default function Today() {
           <Gift />
           开服口令
         </h2>
-        {[
-          "开饭了老友",
-          "回来蹭饭啦",
-          "招牌菜管够",
-          "经典餐厅回归",
-          "还是经典餐厅好",
-        ].map((code) => (
+        {s.official.redeemCodes.map((code) => (
           <button className="code row" key={code} onClick={() => copy(code)}>
             {code}
             <Copy size={17} />

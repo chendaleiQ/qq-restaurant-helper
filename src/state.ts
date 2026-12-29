@@ -17,34 +17,86 @@ const num = z.number().min(0).max(1e12),
   idx = int.max(2),
   count = int.max(10);
 const list = (n: number) => z.array(int.nullable()).length(n);
-const dish = z.object({
+export const dish = z.object({
   id: z.string().min(1).max(80),
   name: z.string().trim().min(1).max(30),
   cuisine: z.enum(cuisines),
   category: z.enum(["主菜", "配餐"]),
   profit: int,
+  studyCost: int.optional(),
   level: int.min(1).nullable(),
   xp: int.nullable(),
 });
 export type Dish = z.infer<typeof dish>;
-export const defaults: Dish[] = [
-  "烫干丝",
-  "扬州酱萝卜",
-  "桂花糖藕",
-  "三丁包",
-  "翡翠烧卖",
-  "千层油糕",
-].map((name, i) => ({
-  id: "su" + i,
-  name,
-  cuisine: "苏",
-  category: "主菜",
-  profit: [10, 13, 22, 32, 42, 53][i],
-  level: [1, 3, 5, 7][i] ?? null,
-  xp: [100, 104, 108, 113][i] ?? null,
-}));
+const dishList = z
+  .array(dish)
+  .refine((v) => new Set(v.map((d) => d.id)).size === v.length);
+const price = z.int().positive().max(1000000);
+const text = z.string().trim().min(1).max(60);
+export const officialSchema = z.object({
+  version: text,
+  updatedAt: z.iso.date(),
+  sourceNote: z.string().trim().min(1).max(500),
+  events: z.array(z.object({ name: text, end: z.iso.date() })).max(30),
+  redeemCodes: z.array(text).max(100),
+  shopPricing: z.object({
+    single: price,
+    day20: price,
+    week40: price,
+    tickets10: price,
+    personal: price,
+    team: price,
+  }),
+  dishes: dishList,
+});
+export type OfficialData = z.infer<typeof officialSchema>;
+export const bundled = officialSchema.parse(__RESTAURANT_DATA__);
+export const defaults = bundled.dishes;
+export const profileSchema = z.object({
+  level: int.min(1).nullable(),
+  cuisine: z.enum(cuisines).nullable(),
+  goal: z.enum(["冲级", "赚钱", "均衡"]),
+  coins: int.nullable(),
+  tickets: int.nullable(),
+  diamonds: int.nullable(),
+  main: z.string().trim().max(30),
+  mainStock: int.nullable(),
+  side: z.string().trim().max(30),
+  sideStock: int.nullable(),
+  small: int.nullable(),
+  medium: int.nullable(),
+  large: int.nullable(),
+  speed: num.nullable(),
+  exp: num.nullable(),
+  effect: z.enum(["待测", "是", "否"]),
+  updatedAt: z.int().nonnegative().max(8640000000000000),
+});
+export type UserAccountProfile = z.infer<typeof profileSchema>;
+export function blankProfile(): UserAccountProfile {
+  return {
+    level: null,
+    cuisine: null,
+    goal: "均衡",
+    coins: null,
+    tickets: null,
+    diamonds: null,
+    main: "",
+    mainStock: null,
+    side: "",
+    sideStock: null,
+    small: null,
+    medium: null,
+    large: null,
+    speed: null,
+    exp: null,
+    effect: "待测",
+    updatedAt: 0,
+  };
+}
 const schema = z.object({
-  version: z.literal(1),
+  version: z.literal(2),
+  profile: profileSchema,
+  official: officialSchema,
   dark: z.boolean(),
   budget: idx,
   days: z.record(
@@ -70,9 +122,7 @@ const schema = z.object({
   q: z.number().min(0).max(2e12),
   prices: z.array(num).length(2),
   experiences: z.array(num).length(2),
-  dishes: z
-    .array(dish)
-    .refine((v) => new Set(v.map((d) => d.id)).size === v.length),
+  dishes: dishList,
   cuisine: int.max(8),
   category: idx,
   base: z.string(),
@@ -84,7 +134,7 @@ const schema = z.object({
   samples: z.array(z.object({ size: idx, values: z.array(int).length(8) })),
   side: z.array(idx).length(3),
   note: z.string().max(2000),
-  until: int,
+  until: z.int().nonnegative(),
   remaining: int.max(600),
   layout: list(4),
   loss: list(3),
@@ -98,7 +148,9 @@ const schema = z.object({
 export type State = z.infer<typeof schema>;
 export function initial(): State {
   return {
-    version: 1,
+    version: 2,
+    profile: blankProfile(),
+    official: bundled,
     dark: window.matchMedia("(prefers-color-scheme: dark)").matches,
     budget: 0,
     days: {},
@@ -121,7 +173,7 @@ export function initial(): State {
     q: 0,
     prices: [0, 0],
     experiences: [0, 0],
-    dishes: defaults,
+    dishes: defaults.map((d) => ({ ...d })),
     cuisine: 0,
     category: 0,
     base: "su0",
@@ -146,7 +198,13 @@ export function initial(): State {
   };
 }
 export function parse(raw: string) {
-  return schema.parse(JSON.parse(raw));
+  const value = JSON.parse(raw);
+  if (value?.version === 1) {
+    value.version = 2;
+    value.profile = { ...blankProfile(), tickets: value.balance || null };
+    value.official = bundled;
+  }
+  return schema.parse(value);
 }
 export function load() {
   try {
@@ -162,6 +220,8 @@ export const Store = createContext<{
   patch: (data: Partial<State>) => void;
   toast: (msg: string) => void;
   now: number;
+  openScan: () => void;
+  openProfile: () => void;
 }>(null!);
 export const useApp = () => useContext(Store);
 export function replace<T>(list: T[], index: number, value: T) {

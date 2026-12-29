@@ -1,0 +1,86 @@
+{
+  "version": "2026.12.28",
+  "updatedAt": "2026-12-28",
+  "sourceNote": "2026 年 12 月 28 日正式服实拍与公开攻略整理，活动与价格以游戏内为准。",
+  "events": [
+    {
+      "name": "餐厅相聚",
+      "end": "2027-01-03"
+    },
+    {
+      "name": "爆单计划",
+      "end": "2027-01-10"
+    }
+  ],
+  "redeemCodes": [
+    "开饭了老友",
+    "回来蹭饭啦",
+    "招牌菜管够",
+    "经典餐厅回归",
+    "还是经典餐厅好"
+  ],
+  "shopPricing": {
+    "single": 10,
+    "day20": 160,
+    "week40": 304,
+    "tickets10": 84,
+    "personal": 360,
+    "team": 600
+  },
+  "dishes": [
+    {
+      "id": "su0",
+      "name": "烫干丝",
+      "cuisine": "苏",
+      "category": "主菜",
+      "profit": 10,
+      "level": 1,
+      "xp": 100
+    },
+    {
+      "id": "su1",
+      "name": "扬州酱萝卜",
+      "cuisine": "苏",
+      "category": "主菜",
+      "profit": 13,
+      "level": 3,
+      "xp": 104
+    },
+    {
+      "id": "su2",
+      "name": "桂花糖藕",
+      "cuisine": "苏",
+      "category": "主菜",
+      "profit": 22,
+      "level": 5,
+      "xp": 108
+    },
+    {
+      "id": "su3",
+      "name": "三丁包",
+      "cuisine": "苏",
+      "category": "主菜",
+      "profit": 32,
+      "level": 7,
+      "xp": 113
+    },
+    {
+      "id": "su4",
+      "name": "翡翠烧卖",
+      "cuisine": "苏",
+      "category": "主菜",
+      "profit": 42,
+      "level": null,
+      "xp": null
+    },
+    {
+      "id": "su5",
+      "name": "千层油糕",
+      "cuisine": "苏",
+      "category": "主菜",
+      "profit": 53,
+      "level": null,
+      "xp": null
+    }
+  ]
+}

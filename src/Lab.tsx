@@ -236,7 +236,10 @@ function Cap() {
         <Ticket />
         05 绿券限购与雇佣增益
       </h2>
-      <p>84 绿券兑换 10 个小外卖，按实际页面记录限额。</p>
+      <p>
+        {s.official.shopPricing.tickets10} 绿券兑换 10
+        个小外卖，按实际页面记录限额。
+      </p>
       <Seg
         label="限购周期"
         options={["待测", "无限购", "日限购", "周限购"]}

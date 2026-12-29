@@ -3,7 +3,6 @@ import { Diamond, Ticket, Truck, ChartLine } from "lucide-react";
 import {
   campaign,
   exchange,
-  threshold,
   plans,
   upgrade,
   verdict,
@@ -12,9 +11,10 @@ import {
 import { replace, useApp } from "./state";
 import { Stats, Field, Tick, Seg, fmt } from "./ui";
 function Chart({ dp, n }: { dp: Plan[]; n: number }) {
+  const { single } = useApp().s.official.shopPricing;
   const max = Math.max(100, Math.ceil(n / 100) * 100);
   const x = (v: number) => 34 + (v * 270) / max,
-    y = (cost: number) => 143 - (cost * 125) / (10 * max);
+    y = (cost: number) => 143 - (cost * 125) / (single * max);
   const points = dp
     .slice(0, max + 1)
     .map((p, i) => [x(i), y(p.cost)].join(","))
@@ -32,13 +32,13 @@ function Chart({ dp, n }: { dp: Plan[]; n: number }) {
           "需要 " +
           n +
           " 个，单买 " +
-          n * 10 +
+          n * single +
           " 钻，组合 " +
           dp[n].cost +
           " 钻"
         }
       >
-        {[0, 5, 10].map((v) => (
+        {[0, single / 2, single].map((v) => (
           <g key={v}>
             <path
               d={"M34 " + y(v * max) + "h270"}
@@ -101,14 +101,22 @@ function Chart({ dp, n }: { dp: Plan[]; n: number }) {
 }
 export default function Calc() {
   const { s, patch } = useApp();
-  const dp = useMemo(() => plans(s.weeks, s.daysLeft), [s.weeks, s.daysLeft]);
+  const pricing = s.official.shopPricing;
+  const { week40, day20, single, personal, team, tickets10 } = pricing,
+    unit = week40 / 40,
+    threshold = (unit * 10) / tickets10;
+  const dp = useMemo(
+    () => plans(s.weeks, s.daysLeft, pricing),
+    [s.weeks, s.daysLeft, pricing],
+  );
   const n = s.n,
     p = dp[n],
-    tip = upgrade(dp, n);
+    tip = upgrade(dp, n, single);
   const plan = campaign(
     s.tickets,
-    s.tier ? 600 : 360,
+    s.tier ? team : personal,
     s.limited ? s.limit : Infinity,
+    tickets10,
   );
   return (
     <>
@@ -150,8 +158,8 @@ export default function Calc() {
           />
         </div>
         <p>
-          周包 40 个 304 钻 · 日包 20 个 160 钻<br />
-          单买每个 10 钻
+          周包 40 个 {week40} 钻 · 日包 20 个 {day20} 钻<br />
+          单买每个 {single} 钻
         </p>
         <div className="result">
           <div className="row">
@@ -161,7 +169,7 @@ export default function Calc() {
                 {p.cost} <span>钻</span>
               </strong>
             </div>
-            <b>省 {10 * n - p.cost} 钻</b>
+            <b>省 {single * n - p.cost} 钻</b>
           </div>
           <div>
             周包 × {p.week}　日包 × {p.day}　单买 × {p.single}
@@ -184,7 +192,7 @@ export default function Calc() {
           </p>
         )}
         <Chart dp={dp} n={n} />
-        <p>16、35、75 为满额度参考点。修改限额后以曲线为准。</p>
+        <p>16、35、75 为原价满额度参考点。修改限额后以曲线为准。</p>
       </section>
       <section>
         <h2>
@@ -194,8 +202,13 @@ export default function Calc() {
         <div className="pair">
           <Field
             label="当前绿券余额"
-            value={s.balance}
+            value={s.profile.tickets}
             onChange={(balance) => patch({ balance })}
+            clear={() =>
+              patch({
+                profile: { ...s.profile, tickets: null, updatedAt: Date.now() },
+              })
+            }
           />
           <Field
             label="心理估值 · 钻/券"
@@ -205,23 +218,28 @@ export default function Calc() {
           />
         </div>
         <div className="hint">
-          临界值 ≈ <b>0.905 钻/券</b> ·{" "}
+          临界值 ≈ <b>{threshold.toFixed(3)} 钻/券</b> ·{" "}
           {s.value === threshold
             ? "两者等价"
             : s.value < threshold
               ? "绿券更划算"
               : "蓝钻周包更划算"}
           <br />
-          余额理论可兑 {exchange(s.balance)} 个小外卖
+          余额理论可兑{" "}
+          {s.profile.tickets === null
+            ? "待填"
+            : exchange(s.balance, Infinity, tickets10) + " 个小外卖"}
         </div>
         <p>
-          10 个需 84 券，按周包单价折算为 76 钻。76 ÷ 84 ≈ 0.90476
-          钻/券，反过来约 1.10526 券/钻。
+          10 个需 {tickets10} 券，按周包单价折算为 {unit * 10} 钻。
         </p>
         <h3>爆单计划</h3>
         <Seg
           label="爆单计划"
-          options={["个人进阶 · 360 钻", "合作档 · 600 钻"]}
+          options={[
+            "个人进阶 · " + personal + " 钻",
+            "合作档 · " + team + " 钻",
+          ]}
           index={s.tier}
           set={(tier) => patch({ tier })}
         />
@@ -231,7 +249,7 @@ export default function Calc() {
           onChange={(tickets) => patch({ tickets })}
         />
         <Tick checked={s.limited} toggle={() => patch({ limited: !s.limited })}>
-          应用 84 券礼包限购
+          应用 {tickets10} 券礼包限购
         </Tick>
         {s.limited && (
           <Field
@@ -257,7 +275,8 @@ export default function Calc() {
           中、大外卖值不值
         </h2>
         <p>
-          基准按周包 7.6 钻/个。可在实测页同步小外卖均值，利润和库存仅作参考。
+          基准按周包 {unit}{" "}
+          钻/个。可在实测页同步小外卖均值，利润和库存仅作参考。
         </p>
         <div className="grid grid-cols-3 gap-2">
           {(["E", "G", "q"] as const).map((key, i) => (
@@ -274,7 +293,7 @@ export default function Calc() {
         {["中", "大"].map((size, i) => {
           const price = s.prices[i],
             xp = s.experiences[i],
-            r = verdict(s.E, price, xp);
+            r = verdict(s.E, price, xp, unit);
           return (
             <div key={size}>
               <h3>{size}外卖</h3>
@@ -312,7 +331,7 @@ export default function Calc() {
             </div>
           );
         })}
-        <p>门槛 = 价格 ÷ 7.6 × 小外卖经验，仅按经验判断。</p>
+        <p>门槛 = 价格 ÷ {unit} × 小外卖经验，仅按经验判断。</p>
       </section>
     </>
   );

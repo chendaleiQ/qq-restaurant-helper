@@ -8,6 +8,7 @@ import {
   Sun,
   Moon,
   Settings2,
+  RefreshCw,
 } from "lucide-react";
 import { Store, key, initial, load, type State } from "./state";
 import { Backup, Sheet, Seg } from "./ui";
@@ -16,6 +17,9 @@ import Calc from "./Calc";
 import Dishes from "./Dishes";
 import Lab from "./Lab";
 import "./style.css";
+import { ProfileEditor, ScanButton } from "./components/Profile";
+import Sync from "./components/Sync";
+import AiScanModal from "./components/AiScanModal";
 const tabs = [
   ["today", "今日", CalendarCheck, Today],
   ["calc", "精算", Calculator, Calc],
@@ -31,7 +35,7 @@ const saved = load();
 function App() {
   const [s, set] = useState(saved ?? initial),
     [index, select] = useState(active),
-    [show, open] = useState(false),
+    [show, open] = useState(""),
     [notice, notify] = useState(""),
     [now, time] = useState(Date.now),
     [update, ready] = useState(false),
@@ -43,8 +47,23 @@ function App() {
     timer.current = window.setTimeout(() => notify(""), 2100);
   };
   const patch = (data: Partial<State>) => {
-    if (data.version === 1) warn(false);
-    set((prev) => ({ ...prev, ...data }));
+    if (data.version === 2) warn(false);
+    set((prev) => {
+      if (data.version) return { ...prev, ...data };
+      if (data.profile)
+        return { ...prev, ...data, balance: data.profile.tickets ?? 0 };
+      if (data.balance !== undefined)
+        return {
+          ...prev,
+          ...data,
+          profile: {
+            ...prev.profile,
+            tickets: data.balance,
+            updatedAt: Date.now(),
+          },
+        };
+      return { ...prev, ...data };
+    });
   };
   useEffect(() => {
     const onHash = () => {
@@ -84,7 +103,16 @@ function App() {
   }, [s, error]);
   const Page = tabs[index][3];
   return (
-    <Store.Provider value={{ s, patch, toast, now }}>
+    <Store.Provider
+      value={{
+        s,
+        patch,
+        toast,
+        now,
+        openProfile: () => open("profile"),
+        openScan: () => open("scan"),
+      }}
+    >
       <div className="shell max-w-[500px] mx-auto">
         <header>
           <div className="row">
@@ -95,6 +123,13 @@ function App() {
             <div className="flex">
               <button
                 className="icon"
+                aria-label="同步最新公开数据"
+                onClick={() => open("sync")}
+              >
+                <RefreshCw />
+              </button>
+              <button
+                className="icon"
                 aria-label="切换主题"
                 onClick={() => patch({ dark: !s.dark })}
               >
@@ -103,7 +138,7 @@ function App() {
               <button
                 className="icon"
                 aria-label="备份与安装"
-                onClick={() => open(true)}
+                onClick={() => open("backup")}
               >
                 <Settings2 />
               </button>
@@ -128,9 +163,10 @@ function App() {
               新版已就绪，点击刷新
             </button>
           )}
+          {index >= 2 && <ScanButton />}
           <Page />
           <footer>
-            2026.12.28 正式服样本 · 非官方工具
+            公开数据 {s.official.updatedAt} · 非官方工具
             <br />
             仅保存在本机浏览器，请定期导出备份
           </footer>
@@ -152,12 +188,20 @@ function App() {
             {notice}
           </div>
         )}
-        {show && (
-          <Sheet title="备份与安装" close={() => open(false)}>
-            <Backup done={() => open(false)} />
+        {show === "sync" && (
+          <Sheet title="同步最新公开数据" close={() => open("")}>
+            <Sync />
+          </Sheet>
+        )}
+        {show === "profile" && <ProfileEditor close={() => open("")} />}
+        {show === "scan" && <AiScanModal close={() => open("")} />}
+        {show === "backup" && (
+          <Sheet title="备份与安装" close={() => open("")}>
+            <Backup done={() => open("")} />
             <p>
-              备份包含进度、菜谱、实测记录与设置。更换设备或添加到主屏幕前建议先导出。
+              备份包含餐厅档案、进度、菜谱、公开数据与实测记录，不含识图凭据。更换设备或添加到主屏幕前建议先导出。
             </p>
+            <Sync />
             <h3>添加到主屏幕</h3>
             <p>
               iPhone · Safari

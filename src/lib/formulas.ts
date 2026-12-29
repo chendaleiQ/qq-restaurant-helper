@@ -6,17 +6,18 @@ export type Plan = {
   surplus: number;
 };
 // dp[n] covers at least n items. Descending iteration uses each pack at most once.
-export function plans(weeks = 10, days = 10): Plan[] {
+const standard = { single: 10, week40: 304, day20: 160, tickets10: 84 };
+export function plans(weeks = 10, days = 10, pricing = standard): Plan[] {
   const dp = Array.from({ length: 601 }, (_, single) => ({
     week: 0,
     day: 0,
     single,
-    cost: single * 10,
+    cost: single * pricing.single,
     surplus: 0,
   }));
   for (const [kind, count, size, price] of [
-    ["week", weeks, 40, 304],
-    ["day", days, 20, 160],
+    ["week", weeks, 40, pricing.week40],
+    ["day", days, 20, pricing.day20],
   ] as const) {
     for (let k = 0; k < count; k++)
       for (let i = 600; i > 0; i--) {
@@ -32,12 +33,12 @@ export function plans(weeks = 10, days = 10): Plan[] {
   }
   return dp;
 }
-export function upgrade(dp: Plan[], n: number) {
+export function upgrade(dp: Plan[], n: number, single = 10) {
   const p = dp[n];
   if (p.surplus) return;
   for (let i = n + 1; i <= Math.min(n + 20, 600); i++) {
     const q = dp[i];
-    if (q.cost - p.cost > 10) return;
+    if (q.cost - p.cost > single) return;
     if (q.week > p.week || q.day > p.day)
       return {
         extra: q.cost - p.cost,
@@ -62,20 +63,25 @@ export function score(
   };
 }
 export const threshold = 76 / 84;
-export function exchange(tickets: number, limit = Infinity) {
-  return Math.min(Math.floor(tickets / 84), limit) * 10;
+export function exchange(tickets: number, limit = Infinity, tickets10 = 84) {
+  return Math.min(Math.floor(tickets / tickets10), limit) * 10;
 }
-export function campaign(tickets: number, cost: number, limit = Infinity) {
-  const count = exchange(tickets, limit);
+export function campaign(
+  tickets: number,
+  cost: number,
+  limit = Infinity,
+  tickets10 = 84,
+) {
+  const count = exchange(tickets, limit, tickets10);
   return { count, unit: count ? cost / count : null };
 }
-export function verdict(small: number, price: number, xp: number) {
+export function verdict(small: number, price: number, xp: number, unit = 7.6) {
   if (!small || !price || !xp) return null;
-  const target = (price * small) / 7.6;
+  const target = (price * small) / unit;
   return {
     target,
-    good: xp * 76 >= price * small * 10,
-    smallCost: 7600 / small,
+    good: xp * Math.round(unit * 40) >= price * small * 40,
+    smallCost: (unit * 1000) / small,
     largeCost: (1000 * price) / xp,
   };
 }

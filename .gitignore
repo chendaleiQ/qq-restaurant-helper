@@ -5,3 +5,4 @@ dist/
 .env*
 .qa/
 *.tsbuildinfo
+!server/.env.example

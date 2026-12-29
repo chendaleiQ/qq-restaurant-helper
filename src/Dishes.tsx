@@ -73,6 +73,12 @@ function Editor({ item, close }: { item: Dish; close: () => void }) {
           clear={() => update({ xp: null })}
         />
       </div>
+      <Field
+        label="学习成本 · 金币（选填）"
+        value={d.studyCost ?? null}
+        onChange={(studyCost) => update({ studyCost })}
+        clear={() => update({ studyCost: undefined })}
+      />
       <button className="primary" disabled={!d.name.trim()} onClick={save}>
         保存菜品
       </button>
@@ -99,7 +105,12 @@ function PK({ a, b }: { a: Dish; b: Dish }) {
   const { s, patch } = useApp();
   const gold = compare(a.profit, b.profit),
     xp = a.xp !== null && b.xp !== null ? compare(a.xp, b.xp) : null;
-  const { units, net } = payback(a.profit, b.profit, s.cost, s.sales);
+  const { units, net } = payback(
+    a.profit,
+    b.profit,
+    b.studyCost ?? s.cost,
+    s.sales,
+  );
   const growth = (v: ReturnType<typeof compare> | null) =>
     v
       ? signed(v.diff) +
@@ -122,8 +133,23 @@ function PK({ a, b }: { a: Dish; b: Dish }) {
       <div className="pair">
         <Field
           label="学习成本 · 金币"
-          value={s.cost}
-          onChange={(cost) => patch({ cost })}
+          value={b.studyCost ?? (s.cost || null)}
+          clear={() =>
+            patch({
+              cost: 0,
+              dishes: s.dishes.map((d) =>
+                d.id === b.id ? { ...d, studyCost: undefined } : d,
+              ),
+            })
+          }
+          onChange={(cost) =>
+            patch({
+              cost: 0,
+              dishes: s.dishes.map((d) =>
+                d.id === b.id ? { ...d, studyCost: cost } : d,
+              ),
+            })
+          }
         />
         <Field
           label="预计销量 · 份"
@@ -133,11 +159,13 @@ function PK({ a, b }: { a: Dish; b: Dish }) {
       </div>
       <p>
         研发回本 ·{" "}
-        {!s.cost
+        {b.studyCost === undefined && !s.cost
           ? "请填入学习成本"
-          : units
-            ? units + " 份"
-            : "利润无提升，无法回本"}
+          : b.studyCost === 0
+            ? "无需学习费"
+            : units
+              ? units + " 份"
+              : "利润无提升，无法回本"}
       </p>
       <div className="hint">
         <b>
@@ -152,7 +180,7 @@ function PK({ a, b }: { a: Dish; b: Dish }) {
       </div>
       <p>
         假设两道菜销量相同，目标菜每份摊销学习成本。
-        {!s.cost ? "当前按零成本估算。" : ""}
+        {b.studyCost === undefined && !s.cost ? "当前按零成本估算。" : ""}
       </p>
     </>
   );
@@ -195,7 +223,10 @@ export default function Dishes() {
             新增
           </button>
         </div>
-        <p>2026.12.28 正式服实拍。界面显示的就是利润，无需再减进货成本。</p>
+        <p>
+          公开数据更新于 {s.official.updatedAt}
+          。界面显示的就是利润，无需再减进货成本。
+        </p>
         <div className="pair">
           <select
             aria-label="筛选菜系"
@@ -286,9 +317,10 @@ export default function Dishes() {
                     onChange={(e) =>
                       patch(
                         i
-                          ? { target: e.target.value }
+                          ? { target: e.target.value, cost: 0 }
                           : {
                               base: e.target.value,
+                              cost: 0,
                               target: e.target.value === b.id ? a.id : b.id,
                             },
                       )
